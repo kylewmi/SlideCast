@@ -3,10 +3,11 @@ import { Download, RefreshCw, CheckCircle } from 'lucide-react';
 
 interface StepResultProps {
   videoUrl: string | null;
+  format: { ext: string; mime: string };
   onReset: () => void;
 }
 
-export const StepResult: React.FC<StepResultProps> = ({ videoUrl, onReset }) => {
+export const StepResult: React.FC<StepResultProps> = ({ videoUrl, format, onReset }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -14,6 +15,8 @@ export const StepResult: React.FC<StepResultProps> = ({ videoUrl, onReset }) => 
       videoRef.current.load();
     }
   }, [videoUrl]);
+
+  const fileName = `slidecast-presentation.${format.ext}`;
 
   return (
     <div className="w-full max-w-4xl mx-auto mt-8 animate-fade-in">
@@ -34,7 +37,7 @@ export const StepResult: React.FC<StepResultProps> = ({ videoUrl, onReset }) => 
             autoPlay 
             loop
           >
-            <source src={videoUrl} type="video/webm" />
+            <source src={videoUrl} type={format.mime} />
             Your browser does not support the video tag.
           </video>
         ) : (
@@ -47,11 +50,11 @@ export const StepResult: React.FC<StepResultProps> = ({ videoUrl, onReset }) => 
       <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
         <a 
           href={videoUrl || '#'} 
-          download="slidecast-presentation.webm"
+          download={fileName}
           className={`flex items-center gap-2 px-8 py-4 bg-indigo-600 text-white rounded-xl font-bold text-lg hover:bg-indigo-700 shadow-lg shadow-indigo-200 transition-all hover:-translate-y-1 ${!videoUrl ? 'pointer-events-none opacity-50' : ''}`}
         >
           <Download size={20} />
-          Download Video
+          Download {format.ext.toUpperCase()}
         </a>
         
         <button 
@@ -64,7 +67,7 @@ export const StepResult: React.FC<StepResultProps> = ({ videoUrl, onReset }) => 
       </div>
       
       <p className="text-center text-sm text-gray-400 mt-8">
-        Note: The generated file is a WebM video compatible with Chrome, Firefox, and Edge.
+        Format: {format.mime} (Compatible with Chrome, Edge, and most players).
       </p>
     </div>
   );

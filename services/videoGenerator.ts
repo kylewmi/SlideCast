@@ -23,18 +23,43 @@ export const generateVideoFromSlides = async (
 
     const stream = canvas.captureStream(30); // 30 FPS
     
-    // Attempt to use high quality settings for 4K
+    // Priority list for MIME types, preferring MP4 (H.264)
+    const mimeTypes = [
+      'video/mp4;codecs=avc1.4d002a', // H.264 High Profile
+      'video/mp4;codecs=avc1.42E01E', // H.264 Main Profile
+      'video/mp4',                    // Generic MP4 container
+      'video/webm;codecs=vp9',        // WebM High Quality
+      'video/webm;codecs=vp8',
+      'video/webm'
+    ];
+
+    let selectedMimeType = '';
+    for (const type of mimeTypes) {
+      if (MediaRecorder.isTypeSupported(type)) {
+        selectedMimeType = type;
+        break;
+      }
+    }
+
+    // Fallback if nothing found (should rarely happen in modern browsers)
+    if (!selectedMimeType) {
+      selectedMimeType = 'video/webm';
+    }
+
+    console.log(`Using MIME type: ${selectedMimeType}`);
+
     const options: MediaRecorderOptions = {
-      mimeType: 'video/webm;codecs=vp9',
+      mimeType: selectedMimeType,
       videoBitsPerSecond: 25000000 // 25 Mbps for 4K
     };
 
-    // Fallback if vp9 is not supported
-    if (!MediaRecorder.isTypeSupported('video/webm;codecs=vp9')) {
-       options.mimeType = 'video/webm'; // Browser default
+    let mediaRecorder: MediaRecorder;
+    try {
+      mediaRecorder = new MediaRecorder(stream, options);
+    } catch (e) {
+      console.warn("Failed to create MediaRecorder with preferred options, falling back to default.", e);
+      mediaRecorder = new MediaRecorder(stream);
     }
-
-    const mediaRecorder = new MediaRecorder(stream, options);
 
     const chunks: Blob[] = [];
     mediaRecorder.ondataavailable = (e) => {
@@ -42,7 +67,8 @@ export const generateVideoFromSlides = async (
     };
 
     mediaRecorder.onstop = () => {
-      const blob = new Blob(chunks, { type: 'video/webm' });
+      // Create blob with the actual MIME type used
+      const blob = new Blob(chunks, { type: mediaRecorder.mimeType || selectedMimeType });
       resolve(blob);
     };
 

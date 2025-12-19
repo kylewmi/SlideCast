@@ -3,15 +3,28 @@ import { SLIDE_COLORS } from "../constants";
 import JSZip from "jszip";
 import * as pdfjsLib from "pdfjs-dist";
 
-// Resolve the PDF.js library instance.
-// In some ESM environments (like esm.sh), the module might be wrapped in a 'default' export.
-const pdf = (pdfjsLib as any).default || pdfjsLib;
+// Initialize PDF.js safely
+// In some environments, pdfjsLib is the default export, in others it's the namespace.
+const pdf: any = (pdfjsLib as any).default || pdfjsLib;
 
-// Initialize PDF.js worker
-if (pdf && pdf.GlobalWorkerOptions) {
-  // Use cdnjs for the worker script. 
-  // This solves "NetworkError" and "importScripts" failures often seen with esm.sh workers in browser-only setups.
-  pdf.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+// DYNAMIC VERSIONING:
+// Detect the version of the loaded API to ensure we fetch the matching Worker.
+const pdfVersion = pdf.version || '3.11.174';
+const majorVersion = parseInt(pdfVersion.split('.')[0] || '3', 10);
+
+// Safely set worker source if possible
+try {
+  if (pdf && pdf.GlobalWorkerOptions) {
+    // Version 3.x uses .min.js
+    // Version 4.x and 5.x (modern) use .mjs for the worker in the build folder
+    // This fixes "Failed to fetch dynamically imported module" errors on newer versions
+    const workerExt = majorVersion >= 4 ? 'mjs' : 'min.js';
+    
+    // Use jsDelivr to fetch the worker that matches the npm version exactly
+    pdf.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfVersion}/build/pdf.worker.${workerExt}`;
+  }
+} catch (e) {
+  console.warn("Failed to set PDF.js worker source. PDF parsing might fail.", e);
 }
 
 /**
@@ -32,7 +45,7 @@ export const parsePresentationFile = async (file: File): Promise<SlideData[]> =>
     }
   } catch (e) {
     console.error("Parsing failed", e);
-    throw new Error("Failed to parse file");
+    throw new Error("Failed to parse file: " + (e instanceof Error ? e.message : String(e)));
   }
 };
 
@@ -41,8 +54,20 @@ export const parsePresentationFile = async (file: File): Promise<SlideData[]> =>
  * Renders each page to a canvas and saves as an image.
  */
 const parsePDF = async (file: File): Promise<SlideData[]> => {
+  if (!pdf) {
+    throw new Error("PDF.js library not initialized correctly.");
+  }
+
   const arrayBuffer = await file.arrayBuffer();
-  const loadingTask = pdf.getDocument({ data: arrayBuffer });
+  
+  // Use standard font loading for better rendering
+  const loadingTask = pdf.getDocument({ 
+    data: arrayBuffer,
+    // Use the dynamic version for CMaps as well
+    cMapUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfVersion}/cmaps/`,
+    cMapPacked: true,
+  });
+  
   const pdfDoc = await loadingTask.promise;
   const slides: SlideData[] = [];
 

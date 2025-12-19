@@ -31,10 +31,12 @@ export const StepUpload: React.FC<StepUploadProps> = ({ onFileSelect, isAnalyzin
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    e.preventDefault();
+    // Do not preventDefault on change events for file inputs, it can interfere with browser behavior
     if (e.target.files && e.target.files[0]) {
       validateAndUpload(e.target.files[0]);
     }
+    // Reset value so the same file can be selected again if needed
+    e.target.value = '';
   };
 
   const validateAndUpload = (file: File) => {

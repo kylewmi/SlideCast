@@ -15,6 +15,7 @@ const App: React.FC = () => {
   const [slides, setSlides] = useState<SlideData[]>([]);
   const [generationProgress, setGenerationProgress] = useState(0);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoFormat, setVideoFormat] = useState<{ ext: string; mime: string }>({ ext: 'webm', mime: 'video/webm' });
 
   const handleFileSelect = useCallback(async (selectedFile: File) => {
     setIsAnalyzing(true);
@@ -46,6 +47,13 @@ const App: React.FC = () => {
         durationPerSlide, 
         (progress) => setGenerationProgress(progress)
       );
+
+      // Determine correct extension based on MIME type returned by browser
+      const isMp4 = blob.type.includes('mp4');
+      setVideoFormat({
+        ext: isMp4 ? 'mp4' : 'webm',
+        mime: blob.type
+      });
 
       const url = URL.createObjectURL(blob);
       setVideoUrl(url);
@@ -86,7 +94,11 @@ const App: React.FC = () => {
         )}
 
         {currentStep === AppStep.RESULT && (
-          <StepResult videoUrl={videoUrl} onReset={handleReset} />
+          <StepResult 
+            videoUrl={videoUrl} 
+            format={videoFormat} 
+            onReset={handleReset} 
+          />
         )}
       </main>
 
