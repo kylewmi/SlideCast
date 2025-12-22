@@ -1,4 +1,6 @@
-import { SlideData } from "../types";
+
+import { SlideData, AudioConfig, AudioSourceType } from "../types";
+import { createSynthesizedAudioBuffer } from "./audioSynthesizer";
 
 /**
  * Generates a video Blob from slide data using HTML5 Canvas and MediaRecorder.
@@ -7,8 +9,31 @@ import { SlideData } from "../types";
 export const generateVideoFromSlides = async (
   slides: SlideData[],
   durationPerSlideMs: number,
+  audioConfig: AudioConfig | null,
   onProgress: (progress: number) => void
 ): Promise<Blob> => {
+  // 1. Setup Audio Context
+  const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+  const audioDestination = audioCtx.createMediaStreamDestination();
+  let audioBuffer: AudioBuffer | null = null;
+
+  // 2. Prepare Audio Buffer (if needed)
+  if (audioConfig && audioConfig.type !== AudioSourceType.NONE) {
+    try {
+      if (audioConfig.type === AudioSourceType.CUSTOM && audioConfig.file) {
+        // Decode uploaded file
+        const arrayBuffer = await audioConfig.file.arrayBuffer();
+        audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+      } else if (audioConfig.type === AudioSourceType.PRESET && audioConfig.style) {
+        // Synthesize preset
+        audioBuffer = await createSynthesizedAudioBuffer(audioCtx, audioConfig.style);
+      }
+    } catch (e) {
+      console.warn("Failed to prepare audio", e);
+    }
+  }
+
+  // 3. Setup Canvas and Video Stream
   return new Promise((resolve, reject) => {
     const canvas = document.createElement('canvas');
     // Set 4K Ultra HD resolution
@@ -21,9 +46,15 @@ export const generateVideoFromSlides = async (
       return;
     }
 
-    const stream = canvas.captureStream(30); // 30 FPS
+    const videoStream = canvas.captureStream(30); // 30 FPS
     
-    // Priority list for MIME types, preferring MP4 (H.264)
+    // 4. Merge Streams (Video + Audio)
+    const combinedStream = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...audioDestination.stream.getAudioTracks()
+    ]);
+
+    // Priority list for MIME types
     const mimeTypes = [
       'video/mp4;codecs=avc1.4d002a', // H.264 High Profile
       'video/mp4;codecs=avc1.42E01E', // H.264 Main Profile
@@ -40,11 +71,7 @@ export const generateVideoFromSlides = async (
         break;
       }
     }
-
-    // Fallback if nothing found (should rarely happen in modern browsers)
-    if (!selectedMimeType) {
-      selectedMimeType = 'video/webm';
-    }
+    if (!selectedMimeType) selectedMimeType = 'video/webm';
 
     console.log(`Using MIME type: ${selectedMimeType}`);
 
@@ -55,10 +82,10 @@ export const generateVideoFromSlides = async (
 
     let mediaRecorder: MediaRecorder;
     try {
-      mediaRecorder = new MediaRecorder(stream, options);
+      mediaRecorder = new MediaRecorder(combinedStream, options);
     } catch (e) {
       console.warn("Failed to create MediaRecorder with preferred options, falling back to default.", e);
-      mediaRecorder = new MediaRecorder(stream);
+      mediaRecorder = new MediaRecorder(combinedStream);
     }
 
     const chunks: Blob[] = [];
@@ -67,12 +94,41 @@ export const generateVideoFromSlides = async (
     };
 
     mediaRecorder.onstop = () => {
-      // Create blob with the actual MIME type used
+      // Close audio context to free resources
+      audioCtx.close();
       const blob = new Blob(chunks, { type: mediaRecorder.mimeType || selectedMimeType });
       resolve(blob);
     };
 
+    // 5. Start Recording and Audio Playback
     mediaRecorder.start();
+
+    // Calculate total duration
+    const totalDurationMs = slides.length * durationPerSlideMs;
+    const totalDurationSec = totalDurationMs / 1000;
+
+    // Start Audio Node
+    if (audioBuffer) {
+      const source = audioCtx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.loop = true; // Loop the music
+
+      // Gain Node for Volume and Fade Out
+      const gainNode = audioCtx.createGain();
+      gainNode.gain.value = audioConfig?.volume || 0.5;
+      
+      source.connect(gainNode);
+      gainNode.connect(audioDestination);
+      
+      source.start(0);
+
+      // Schedule Fade Out (last 2 seconds)
+      const fadeDuration = 2; 
+      const fadeStartTime = Math.max(0, totalDurationSec - fadeDuration);
+      
+      gainNode.gain.setValueAtTime(audioConfig?.volume || 0.5, audioCtx.currentTime + fadeStartTime);
+      gainNode.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + totalDurationSec);
+    }
 
     let currentSlideIndex = 0;
     
@@ -111,68 +167,54 @@ export const generateVideoFromSlides = async (
 
       if (bgImage) {
         // --- Visual Mode (PDF) ---
-        // Calculate aspect ratio fit (contain)
         const scale = Math.min(canvas.width / bgImage.width, canvas.height / bgImage.height);
         const x = (canvas.width / 2) - (bgImage.width / 2) * scale;
         const y = (canvas.height / 2) - (bgImage.height / 2) * scale;
         
-        ctx.fillStyle = '#ffffff'; // White background for PDF pages usually looks better
+        ctx.fillStyle = '#ffffff'; 
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         
-        // Enable high quality image smoothing
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         
         ctx.drawImage(bgImage, x, y, bgImage.width * scale, bgImage.height * scale);
       } else {
         // --- Text Mode (PPTX) ---
-        // Scaled up fonts for 4K (roughly double the 1080p sizes)
         ctx.fillStyle = slide.color;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        // Title (1080p: 90px -> 4K: 180px)
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 180px Inter, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         
-        // Wrap text logic would be good here, but for MVP simple truncation or small font
         const titleText = slide.title.length > 30 ? slide.title.substring(0, 30) + "..." : slide.title;
-        // Offset doubled from 80 to 160
         ctx.fillText(titleText, canvas.width / 2, canvas.height / 2 - 160);
 
-        // Content (1080p: 48px -> 4K: 96px)
         ctx.font = 'normal 96px Inter, sans-serif';
         const contentText = slide.content.length > 100 ? slide.content.substring(0, 100) + "..." : slide.content;
-        // Offset doubled from 80 to 160
         ctx.fillText(contentText, canvas.width / 2, canvas.height / 2 + 160);
 
-        // Footer (1080p: 30px -> 4K: 60px)
         ctx.font = 'normal 60px Inter, sans-serif';
         ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-        // Offset doubled from 60 to 120
         ctx.fillText('Generated by SlideCast', canvas.width / 2, canvas.height - 120);
       }
 
-      // --- Watermark (Applied to both PDF and PPTX modes) ---
+      // --- Watermark ---
       ctx.save();
-      // Font configuration for 4K resolution
-      ctx.font = 'bold 80px Inter, sans-serif';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'; // White, 90% opacity
+      // Reduced font size slightly to accommodate longer text
+      ctx.font = 'bold 60px Inter, sans-serif';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'; 
       ctx.textAlign = 'right';
       ctx.textBaseline = 'bottom';
-      
-      // Shadow/Stroke for visibility on light/white backgrounds
       ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
       ctx.shadowBlur = 12;
       ctx.shadowOffsetX = 4;
       ctx.shadowOffsetY = 4;
       
-      // Position bottom right with padding
       const paddingX = 80;
       const paddingY = 80;
-      ctx.fillText('@kylewmi', canvas.width - paddingX, canvas.height - paddingY);
-      
+      ctx.fillText('via SlideCast | @kylewmi', canvas.width - paddingX, canvas.height - paddingY);
       ctx.restore();
     };
 
@@ -184,7 +226,6 @@ export const generateVideoFromSlides = async (
 
       drawSlide(slides[currentSlideIndex], images);
       
-      // Update progress bar
       const progress = Math.round(((currentSlideIndex) / slides.length) * 100);
       onProgress(progress);
 
@@ -196,7 +237,6 @@ export const generateVideoFromSlides = async (
       }, REC_DURATION);
     };
 
-    // Start
     loadImages().then((images) => {
       processNextSlide(images);
     });

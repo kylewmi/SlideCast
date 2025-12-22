@@ -1,3 +1,4 @@
+
 export enum AppStep {
   UPLOAD = 'UPLOAD',
   CONFIG = 'CONFIG',
@@ -9,6 +10,26 @@ export enum SlideDuration {
   SHORT = 1000,
   MEDIUM = 3000,
   LONG = 5000
+}
+
+export enum AudioSourceType {
+  NONE = 'NONE',
+  PRESET = 'PRESET',
+  CUSTOM = 'CUSTOM'
+}
+
+export enum AudioStyle {
+  AMBIENT = 'AMBIENT',
+  PIANO = 'PIANO',
+  CORPORATE = 'CORPORATE',
+  ACOUSTIC = 'ACOUSTIC'
+}
+
+export interface AudioConfig {
+  type: AudioSourceType;
+  style?: AudioStyle;
+  file?: File;
+  volume: number; // 0.0 to 1.0
 }
 
 export interface SlideData {

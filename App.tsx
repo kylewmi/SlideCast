@@ -1,5 +1,6 @@
+
 import React, { useState, useCallback } from 'react';
-import { AppStep, SlideData } from './types';
+import { AppStep, SlideData, AudioConfig } from './types';
 import { Header } from './components/Header';
 import { StepUpload } from './components/StepUpload';
 import { StepConfig } from './components/StepConfig';
@@ -34,7 +35,7 @@ const App: React.FC = () => {
     }
   }, []);
 
-  const handleGenerateVideo = useCallback(async (durationPerSlide: number) => {
+  const handleGenerateVideo = useCallback(async (durationPerSlide: number, audioConfig: AudioConfig) => {
     setCurrentStep(AppStep.GENERATING);
     setGenerationProgress(0);
 
@@ -45,6 +46,7 @@ const App: React.FC = () => {
       const blob = await generateVideoFromSlides(
         slides, 
         durationPerSlide, 
+        audioConfig,
         (progress) => setGenerationProgress(progress)
       );
 

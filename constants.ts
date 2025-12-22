@@ -1,4 +1,5 @@
-import { SlideDuration } from "./types";
+
+import { SlideDuration, AudioStyle } from "./types";
 
 export const DURATION_OPTIONS = [
   { label: '1 Second', value: SlideDuration.SHORT, desc: 'Fast paced, good for skimming' },
@@ -16,4 +17,31 @@ export const SLIDE_COLORS = [
   '#b45309', // amber
   '#15803d', // green
   '#7e22ce', // purple
+];
+
+export const AUDIO_PRESETS = [
+  { 
+    id: AudioStyle.AMBIENT, 
+    label: 'Ambient Light', 
+    desc: 'Atmospheric, weak melody, pad texture. Teaching & Knowledge.',
+    color: 'bg-blue-50 border-blue-200 text-blue-700'
+  },
+  { 
+    id: AudioStyle.PIANO, 
+    label: 'Minimal Piano', 
+    desc: 'Steady rhythm, sparse notes. General demos.',
+    color: 'bg-slate-50 border-slate-200 text-slate-700'
+  },
+  { 
+    id: AudioStyle.CORPORATE, 
+    label: 'Soft Corporate', 
+    desc: 'Gentle, positive, non-intrusive. Product & Business.',
+    color: 'bg-orange-50 border-orange-200 text-orange-700'
+  },
+  { 
+    id: AudioStyle.ACOUSTIC, 
+    label: 'Light Acoustic', 
+    desc: 'Warm, cheerful, guitar-like. Showcase & Promo.',
+    color: 'bg-emerald-50 border-emerald-200 text-emerald-700'
+  }
 ];
