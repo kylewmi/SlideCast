@@ -13,8 +13,15 @@ export const generateVideoFromSlides = async (
   onProgress: (progress: number) => void
 ): Promise<Blob> => {
   // 1. Setup Audio Context
-  const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+  // Requirement: Enforce 44.1kHz sample rate for platform compatibility (X/Twitter)
+  const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)({
+    sampleRate: 44100
+  });
+  
   const audioDestination = audioCtx.createMediaStreamDestination();
+  // Requirement: Enforce Stereo channels
+  audioDestination.channelCount = 2; 
+
   let audioBuffer: AudioBuffer | null = null;
 
   // 2. Prepare Audio Buffer (if needed)
@@ -22,6 +29,7 @@ export const generateVideoFromSlides = async (
     try {
       if (audioConfig.type === AudioSourceType.CUSTOM && audioConfig.file) {
         // Decode uploaded file
+        // Note: decodeAudioData automatically resamples to the context's sampleRate (44.1kHz)
         const arrayBuffer = await audioConfig.file.arrayBuffer();
         audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
       } else if (audioConfig.type === AudioSourceType.PRESET && audioConfig.style) {
@@ -55,11 +63,15 @@ export const generateVideoFromSlides = async (
     ]);
 
     // Priority list for MIME types
+    // Requirement: Prioritize AAC (mp4a.40.2) and H.264 (avc1) for maximum compatibility
     const mimeTypes = [
-      'video/mp4;codecs=avc1.4d002a', // H.264 High Profile
-      'video/mp4;codecs=avc1.42E01E', // H.264 Main Profile
-      'video/mp4',                    // Generic MP4 container
-      'video/webm;codecs=vp9',        // WebM High Quality
+      'video/mp4;codecs="avc1.42E01E, mp4a.40.2"', // H.264 Main + AAC LC
+      'video/mp4;codecs="avc1.640028, mp4a.40.2"', // H.264 High + AAC LC
+      'video/mp4;codecs="avc1.4d002a, mp4a.40.2"', // H.264 High + AAC LC (Alt)
+      'video/mp4;codecs=avc1.4d002a', 
+      'video/mp4;codecs=avc1.42E01E', 
+      'video/mp4',                    
+      'video/webm;codecs=vp9',        
       'video/webm;codecs=vp8',
       'video/webm'
     ];
@@ -77,7 +89,8 @@ export const generateVideoFromSlides = async (
 
     const options: MediaRecorderOptions = {
       mimeType: selectedMimeType,
-      videoBitsPerSecond: 25000000 // 25 Mbps for 4K
+      videoBitsPerSecond: 25000000, // 25 Mbps for 4K
+      audioBitsPerSecond: 128000    // 128 kbps (AAC Standard)
     };
 
     let mediaRecorder: MediaRecorder;
